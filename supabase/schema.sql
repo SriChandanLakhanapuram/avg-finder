@@ -37,6 +37,7 @@ begin
     where coalesce(item ->> 'classnbr', '') !~* '^VL[0-9]{10,}$'
        or coalesce(item ->> 'course_code', '') !~* '^[A-Z]{2,}[A-Z0-9]*[0-9]{2,}$'
        or coalesce(item ->> 'title', '') = ''
+       or coalesce(item ->> 'course_type', '') not in ('', 'Soft Skill', 'Embedded Theory', 'Embedded Lab', 'Theory Only', 'Lab Only', 'Project')
        or coalesce(item ->> 'total', '') !~ '^[0-9]+(\.[0-9]+)?$'
        or (item ->> 'total')::numeric < 0
        or (item ->> 'total')::numeric > 100
@@ -73,17 +74,44 @@ begin
     raise exception 'Use the required VIT student email format.' using errcode = '42501';
   end if;
   return query
-    select s.semester,
-           item ->> 'classnbr',
-           item ->> 'course_code',
-           item ->> 'title',
-           count(*)::bigint,
-           avg((item ->> 'total')::numeric),
-           stddev_samp((item ->> 'total')::numeric)
-    from public.submissions s
-    cross join lateral jsonb_array_elements(s.data) as parsed(item)
-    group by s.semester, item ->> 'classnbr', item ->> 'course_code', item ->> 'title'
-    order by s.semester, item ->> 'classnbr', item ->> 'course_code';
+    with entries as (
+      select s.user_id, s.semester,
+             item ->> 'classnbr' as classnbr,
+             item ->> 'course_code' as course_code,
+             item ->> 'title' as title,
+             coalesce(item ->> 'course_type', '') as course_type,
+             (item ->> 'total')::numeric as total
+      from public.submissions s
+      cross join lateral jsonb_array_elements(s.data) as parsed(item)
+    ), per_student as (
+      select e.user_id, e.semester, e.course_code, e.title,
+             max(e.classnbr) filter (where e.course_type = 'Embedded Lab') as lab_class,
+             max(e.total) filter (where e.course_type = 'Embedded Lab') as lab_total,
+             max(e.classnbr) filter (where e.course_type = 'Embedded Theory') as theory_class,
+             max(e.total) filter (where e.course_type = 'Embedded Theory') as theory_total,
+             max(e.classnbr) filter (where e.course_type not in ('Embedded Lab', 'Embedded Theory')) as regular_class,
+             max(e.total) filter (where e.course_type not in ('Embedded Lab', 'Embedded Theory')) as regular_total
+      from entries e
+      group by e.user_id, e.semester, e.course_code, e.title
+    ), scores as (
+      select ps.semester,
+             case when ps.lab_total is not null and ps.theory_total is not null
+                  then ps.lab_class || ' + ' || ps.theory_class
+                  when ps.lab_total is not null then ps.lab_class || ' (Embedded Lab only)'
+                  when ps.theory_total is not null then ps.theory_class || ' (Embedded Theory only)'
+                  else ps.regular_class end as classnbr,
+             ps.course_code, ps.title,
+             case when ps.lab_total is not null and ps.theory_total is not null
+                  then (ps.lab_total + 3 * ps.theory_total) / 4
+                  else coalesce(ps.lab_total, ps.theory_total, ps.regular_total) end as total
+      from per_student ps
+    )
+    select scores.semester, scores.classnbr, scores.course_code, scores.title,
+           count(*)::bigint, avg(scores.total), stddev_samp(scores.total)
+    from scores
+    where scores.total is not null
+    group by scores.semester, scores.classnbr, scores.course_code, scores.title
+    order by scores.semester, scores.classnbr, scores.course_code;
 end;
 $$;
 

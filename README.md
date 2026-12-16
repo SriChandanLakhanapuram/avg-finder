@@ -1,6 +1,6 @@
 # Class Marks
 
-This page needs a shared backend to manage password accounts and enforce one submission per account. The backend stores the semester and one total per class/course. Students cannot read other students’ individual submissions; the database returns aggregate statistics only.
+This page needs a shared backend to manage password accounts and enforce one submission per account. The backend stores the semester and each course section’s type and total. Students cannot read other students’ individual submissions; the database returns aggregate statistics only.
 
 ## Set up the secure database
 
@@ -21,7 +21,9 @@ Deploy these files to a static HTTPS host such as Netlify, Vercel, or Cloudflare
 ## Notes
 
 - Each account can submit once. A correction requires an administrator to remove that account’s row from `public.submissions`; do not add a public edit path.
-- Statistics use each submitted subject total and sample standard deviation. A class with one submission shows no standard deviation.
+- For an Embedded Lab and Embedded Theory pair, each student's combined score is `(Lab total + 3 × Theory total) ÷ 4` (25% lab, 75% theory). The site calculates class average and sample standard deviation from those per-student combined scores. Paired ClassNbrs are shown together so sections stay distinct. If a student submits only one side, that side appears as its own group.
+- Re-run the updated `supabase/schema.sql` in the SQL Editor and redeploy the updated `index.html` for this calculation to take effect. Older submissions that were saved without course type cannot be paired automatically; an administrator would need to remove those rows and have those students submit again.
+- A class with one contribution shows no standard deviation.
 - If the copied PDF text omits the semester selector, the site records “Not included in pasted data”; ClassNbr still keeps section statistics separate.
 - The PDF copy format can vary by browser. Preview the detected semester, ClassNbr, courses, and totals before sending. If it fails, adjust the parser using an example with all personal identifiers removed.
 - Supabase stores authentication data and submitted marks. Because email confirmation is off, anyone can register a made-up address matching the required pattern. The format check does not prove the person is a VIT student. Password reset also depends on email, so users who forget their password may not be able to recover the account if they cannot receive mail.
