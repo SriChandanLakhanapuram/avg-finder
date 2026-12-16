@@ -9,10 +9,27 @@ create table if not exists public.submissions (
 alter table public.submissions enable row level security;
 revoke all on public.submissions from anon, authenticated;
 grant select on public.submissions to authenticated;
+
+create or replace function public.is_vit_google_user()
+returns boolean
+language sql
+stable
+set search_path = ''
+as $$
+  select lower(coalesce(auth.jwt() ->> 'email', '')) ~ '^[a-z]+\.[a-z]+2025@vitstudent\.ac\.in$'
+     and coalesce(auth.jwt() -> 'app_metadata' -> 'providers', '[]'::jsonb) ? 'google'
+     and exists (
+       select 1
+       from jsonb_array_elements(coalesce(auth.jwt() -> 'amr', '[]'::jsonb)) as methods(item)
+       where methods.item ->> 'method' = 'oauth'
+          or methods.item ->> 'method' like 'oauth_provider/%'
+     );
+$$;
+
 drop policy if exists "students can check their own submission" on public.submissions;
 create policy "students can check their own submission"
   on public.submissions for select to authenticated
-  using (user_id = auth.uid());
+  using (user_id = auth.uid() and public.is_vit_google_user());
 
 create or replace function public.submit_marks_once(p_semester text, p_rows jsonb)
 returns void
@@ -20,11 +37,9 @@ language plpgsql
 security definer
 set search_path = ''
 as $$
-declare
-  v_email text := lower(coalesce(auth.jwt() ->> 'email', ''));
 begin
-  if auth.uid() is null or v_email !~ '^[a-z]+\.[a-z]+2025@vitstudent\.ac\.in$' then
-    raise exception 'Use the required VIT student email format.' using errcode = '42501';
+  if auth.uid() is null or not public.is_vit_google_user() then
+    raise exception 'Sign in with an eligible VIT student Google account.' using errcode = '42501';
   end if;
   if p_semester <> 'Not included in pasted data' and p_semester !~* '^(Spring|Summer|Fall|Winter) Semester [0-9]{4}[-–][0-9]{2,4}$' then
     raise exception 'Semester could not be verified from the pasted marks.';
@@ -67,11 +82,9 @@ stable
 security definer
 set search_path = ''
 as $$
-declare
-  v_email text := lower(coalesce(auth.jwt() ->> 'email', ''));
 begin
-  if auth.uid() is null or v_email !~ '^[a-z]+\.[a-z]+2025@vitstudent\.ac\.in$' then
-    raise exception 'Use the required VIT student email format.' using errcode = '42501';
+  if auth.uid() is null or not public.is_vit_google_user() then
+    raise exception 'Sign in with an eligible VIT student Google account.' using errcode = '42501';
   end if;
   return query
     with entries as (
@@ -100,16 +113,22 @@ begin
                   when ps.lab_total is not null then ps.lab_class || ' (Embedded Lab only)'
                   when ps.theory_total is not null then ps.theory_class || ' (Embedded Theory only)'
                   else ps.regular_class end as classnbr,
-             ps.course_code, ps.title,
+             ps.course_code,
+             case when ps.lab_total is not null and ps.theory_total is not null
+                  then ps.title || ' (Embedded)'
+                  else ps.title end as title,
              case when ps.lab_total is not null and ps.theory_total is not null
                   then (ps.lab_total + 3 * ps.theory_total) / 4
-                  else coalesce(ps.lab_total, ps.theory_total, ps.regular_total) end as total
+                  else coalesce(ps.lab_total, ps.theory_total, ps.regular_total) end as total,
+             (ps.lab_total is not null or ps.theory_total is not null) as is_embedded,
+             (ps.lab_total is not null and ps.theory_total is not null) as has_both_embedded_parts
       from per_student ps
     )
     select scores.semester, scores.classnbr, scores.course_code, scores.title,
            count(*)::bigint, avg(scores.total), stddev_samp(scores.total)
     from scores
     where scores.total is not null
+      and (not scores.is_embedded or scores.has_both_embedded_parts)
     group by scores.semester, scores.classnbr, scores.course_code, scores.title
     order by scores.semester, scores.classnbr, scores.course_code;
 end;
@@ -123,11 +142,10 @@ security definer
 set search_path = ''
 as $$
 declare
-  v_email text := lower(coalesce(auth.jwt() ->> 'email', ''));
   v_count bigint;
 begin
-  if auth.uid() is null or v_email !~ '^[a-z]+\.[a-z]+2025@vitstudent\.ac\.in$' then
-    raise exception 'Use the required VIT student email format.' using errcode = '42501';
+  if auth.uid() is null or not public.is_vit_google_user() then
+    raise exception 'Sign in with an eligible VIT student Google account.' using errcode = '42501';
   end if;
   select count(*) into v_count from public.submissions;
   return v_count;
@@ -137,6 +155,8 @@ $$;
 revoke all on function public.submit_marks_once(text, jsonb) from public, anon;
 revoke all on function public.class_mark_stats() from public, anon;
 revoke all on function public.class_mark_submission_count() from public, anon;
+revoke all on function public.is_vit_google_user() from public, anon;
+grant execute on function public.is_vit_google_user() to authenticated;
 grant execute on function public.submit_marks_once(text, jsonb) to authenticated;
 grant execute on function public.class_mark_stats() to authenticated;
 grant execute on function public.class_mark_submission_count() to authenticated;
