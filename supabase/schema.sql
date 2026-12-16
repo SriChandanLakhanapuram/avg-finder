@@ -26,7 +26,7 @@ begin
   if auth.uid() is null or v_email !~ '^[a-z]+\.[a-z]+2025@vitstudent\.ac\.in$' then
     raise exception 'Use the required VIT student email format.' using errcode = '42501';
   end if;
-  if p_semester !~* '^(Spring|Summer|Fall|Winter) Semester [0-9]{4}[-–][0-9]{2,4}$' then
+  if p_semester <> 'Not included in pasted data' and p_semester !~* '^(Spring|Summer|Fall|Winter) Semester [0-9]{4}[-–][0-9]{2,4}$' then
     raise exception 'Semester could not be verified from the pasted marks.';
   end if;
   if jsonb_typeof(p_rows) <> 'array' or jsonb_array_length(p_rows) = 0 or jsonb_array_length(p_rows) > 100 then

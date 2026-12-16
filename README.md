@@ -22,6 +22,7 @@ Deploy these files to a static HTTPS host such as Netlify, Vercel, or Cloudflare
 
 - Each account can submit once. A correction requires an administrator to remove that account’s row from `public.submissions`; do not add a public edit path.
 - Statistics use each submitted subject total and sample standard deviation. A class with one submission shows no standard deviation.
+- If the copied PDF text omits the semester selector, the site records “Not included in pasted data”; ClassNbr still keeps section statistics separate.
 - The PDF copy format can vary by browser. Preview the detected semester, ClassNbr, courses, and totals before sending. If it fails, adjust the parser using an example with all personal identifiers removed.
 - Supabase stores authentication data and submitted marks. Because email confirmation is off, anyone can register a made-up address matching the required pattern. The format check does not prove the person is a VIT student. Password reset also depends on email, so users who forget their password may not be able to recover the account if they cannot receive mail.
 - Supabase stores authentication data and submitted marks. Tell students who operates the project, how long marks are retained, and how they can request deletion before collecting real submissions.
